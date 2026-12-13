@@ -30,7 +30,15 @@ describe('registerLanguageInjection', () => {
       name: PROMPT_SECTION_NAME,
       order: PROMPT_SECTION_ORDER,
       text: expect.any(Function),
+      interpolate: false,
     })
+  })
+  it('注册时关闭宿主 {{name}} 插值：自定义文本含 {{ 不得让 assemble 抛错（回归：整会话请求失败）', () => {
+    const ctx = createMockContext()
+    registerLanguageInjection(ctx, () => '请用中文，用户输入是 {{user_name}}')
+    const spec = capturedSpec(ctx) as { interpolate?: boolean }
+    // 宿主缺省 interpolate=true；显式 false 才能让 `{{` 原样透传到模型。
+    expect(spec.interpolate).toBe(false)
   })
   it('order -1000000：小于宿主最小内置段（harness 身份段 -1000），瀑布前排序稳居首位', () => {
     expect(PROMPT_SECTION_ORDER).toBe(-1000000)

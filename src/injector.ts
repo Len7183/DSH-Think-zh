@@ -12,6 +12,10 @@ export const PROMPT_SECTION_ORDER = -1000000
 const SECTION_SPEC: Omit<PromptSectionLike, 'text'> = {
   name: PROMPT_SECTION_NAME,
   order: PROMPT_SECTION_ORDER,
+  // 文本是自然语言指令，不是模板：关掉宿主的 `{{name}}` 插值，否则自定义
+  // injectionText 里任何 `{{` 都会让 assemble() 抛 unknown prompt variable，
+  // 连带把该会话的每一份请求都打挂。
+  interpolate: false,
 }
 
 /**

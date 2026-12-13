@@ -13,6 +13,13 @@ export interface PromptSectionLike {
      * 宿主以 `section.text(context)` 调用提供者（忽略其入参即可）。
      */
     readonly text: string | (() => string);
+    /**
+     * 是否让宿主对本段做 `{{name}}` 变量插值（宿主缺省为 true）。
+     * 本插件的文本是自然语言指令而非模板：自定义 `injectionText` 里出现 `{{`
+     * 会让宿主在组装期抛 `unknown prompt variable`，把整条会话的请求打挂，
+     * 因此注册时显式关闭。
+     */
+    readonly interpolate?: boolean;
 }
 /** agent/pre-step 瀑布（prepend）的最小结构声明——避免引入 dsh-agent 包（零 runtime 依赖）。 */
 export interface PreStepPayloadLike {
