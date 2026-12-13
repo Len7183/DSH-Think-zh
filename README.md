@@ -15,7 +15,7 @@ DeepSeek Harness 默认的思考语言常常为英文，这不利于中文使用
 
 - **思考语言可控**：两档可选——「简体中文」强制思考用简体中文，「默认英文」只约束回复、把思考语言交还模型；
 - **回复跟随提问语言**：中文提问用中文答，英文提问用英文答，判断不出语言倾向时默认简体中文；
-- **代码、标识符、文件路径、命令等保持原文**，不翻译。
+- **代码、标识符、文件路径、命令等保持原文**，不翻译。仅对自然语言思考部分进行翻译。
 
 > **限制声明**：思考语言本质是模型自身行为，插件只能通过「注入强制指令」影响，无法在程序上 100% 锁死；模型是否遵守超出插件控制范围。
 
@@ -33,7 +33,7 @@ DeepSeek Harness 默认的思考语言常常为英文，这不利于中文使用
 ## 特性
 
 - **两档思考语言**：「简体中文」注入三条中文强制条款（思考语言 + 覆盖范围 + 回复语言，1.1.1 起）；「默认英文」（1.1.0 起的默认档）只保留回复条款，思考语言交还模型。
-- **指令位于 system prompt 最上层**：order -1000000 排在宿主全部内置 section（最小的是 harness 身份段 -1000）之前；另在 `system-prompt/assemble` 瀑布末端把该段重排到首位兜底，防止其他插件以更小 order 或瀑布改序插队（1.1.0 起）。
+- **指令位于 system prompt 最上层**：order -1000000 排在宿主全部内置 section（最小的是 harness 身份段 -1000）之前；另在 `system-prompt/assemble` 瀑布末端把该段 order 覆写为 `Number.MIN_SAFE_INTEGER` 兜底（1.1.2 起）。宿主在瀑布返回后仍会按 order 重排，只挪数组位置无效，必须改 order。
 - **档位在 GUI 里切换**：设置 → 通用设置 →「思考语言」，样式与相邻的「语言」行一致。
 - **改完即时生效**：档位是 volatile 配置，下一份请求即用新文本；不用重启、也不用重挂插件。
 - **两条投递通道**：静态 system prompt section（默认开）与每轮用户消息前置（`injectPerTurn`，默认关，用于对静态 section 服从弱的模型），两者相互独立。
@@ -109,19 +109,6 @@ dsh plugin --profile <profile 名> add <本目录绝对路径>
 
 - **即时生效**：改完的下一份请求即用新文本；已经发出的那一轮不回溯改写。
 - **持久化**：写入当前 profile 的 `cordis.patch.yml`，即 `dsh-think-zh` 条目的 `config.thinkingLanguage`。
-- **1.0 → 1.1 默认档变更**：1.0 的默认档为「简体中文」，1.1 起为「默认英文」。已在设置页手动选过档位的用户不受影响（档位持久化在 profile 里）；从未改过设置的用户，升级后思考语言会变为不受约束，需要中文思考的话到设置页选回「简体中文」。
-- 「默认英文」档不注入思考语言条款，模型是否仍用中文思考取决于模型自身。
-- **1.1.1 变更**：注入文本改为全中文——简体中文档为三条中文强制条款（思考语言 + 覆盖范围 + 回复语言），默认英文档为中文回复条款并补充「跟随最近一条实质提问、工具输出与引用不改变回复语言」；配置项、档位与持久化行为均不变。
-
-### 验证是否生效
-
-profile 由命令行启动时（web、tui 等）：
-
-```bash
-dsh --profile <profile 名> --dump-config | grep dsh-think-zh
-```
-
-会话内：新建会话，在轨迹视图（先在 设置 → 通用设置 打开「代码工作工具」）里看 system prompt 是否出现「语言要求（强制，最高优先级）：」这一段；打开设置切档位，该段文本应随之变化。
 
 ### 输入输出示例
 
@@ -172,7 +159,8 @@ def fibonacci(n): ...
 
 静态 system prompt section 对多数模型已经够用，但**部分模型对静态 section 的服从弱**——实证：kimi k3-256k 在默认 effort 档、思考已开的情况下仍从第一步起用英文（2026-09-10）。这类场景把 `injectPerTurn` 打开，插件会在每轮请求的第一条用户消息前，以用户消息形态（与对话 steering 同一高显著通道）前置同一指令，文本同样跟随「思考语言」档位。
 
-- 注入形如 `[dsh-think-zh/preturn] <指令文本>`，带幂等标记：多 pre-step 调用不会重复叠加，也不会扩散到后续文本块或后续用户消息；幂等按首文本块前缀判定，用户正文出现该字样不会误判为已注入。
+- 注入形如 `[dsh-think-zh/preturn] <指令文本>`，带幂等标记：多 pre-step 调用不会重复叠加，也不会扩散到后续文本块或后续用户消息；幂等按**首个文本块**前缀判定（首块是图片时同样生效），用户正文出现该字样不会误判为已注入。
+- **覆盖的轮次**（1.1.2 起）：用户输入、goal 自动续轮、schedule 定时轮、agent-message（子代理/对端 agent 来信）、command。宿主注入的 `runtime-context` 运行时快照被显式排除——它每次组装重发，往里塞指令会随快照反复叠加。
 - 依赖宿主的 `agent/pre-step` 瀑布；宿主不提供时记一条 `dsh-think-zh:` 开头的 error 日志并跳过，静态通道不受影响。
 - 两条通道独立：`injectPrompt: false` 时，仍可只用 per-turn 通道投递指令。
 
@@ -181,7 +169,8 @@ def fibonacci(n): ...
 | 环节 | 机制 |
 | --- | --- |
 | 加载依赖 | 插件声明 `inject: [systemPrompt]`，cordis 等 `systemPrompt` 服务就绪后才执行 `apply` |
-| 注入点 | `ctx.systemPrompt.section()` 注册 `dsh-think-zh/language`（order -1000000：宿主按 order 升序、平局按名称排序 sections，最小内置段是 harness 身份段 -1000，本段稳居其前）；并在 `system-prompt/assemble` 瀑布末端把该段重排到 sections 首位——排序发生在瀑布之前、瀑布返回的顺序即最终顺序，末端重排是第二重保障，兜住其他插件以更小 order 注册或在瀑布中改序的情况 |
+| 注入点 | `ctx.systemPrompt.section()` 注册 `dsh-think-zh/language`（order -1000000：宿主按 order 升序、平局按名称排序 sections，最小内置段是 harness 身份段 -1000，本段稳居其前）；并在 `system-prompt/assemble` 瀑布末端把该段 order 覆写为 `Number.MIN_SAFE_INTEGER`——宿主在瀑布返回后仍会 `sections.sort(comparePromptSections)`，只挪数组位置会被还原，必须改 order 才能真正置顶 |
+| 插值 | 注册时 `interpolate: false`：本段是自然语言指令而非模板，宿主默认会对 section 文本做 `{{name}}` 插值，自定义文本里出现 `{{` 会让组装抛 `unknown prompt variable`、打挂该会话全部请求 |
 | 生效时机 | 每次请求组装 system prompt 时现读；section 的 `text` 以提供者形态注册，volatile 配置改完立刻反映到下一份请求 |
 | 设置行 | `client.js` 注册 `settings.general.item`（order 5，位于「语言」0 与「外观」10 之间），取值经官方 settings 服务写入 profile 条目 config |
 | 持久化 | `thinkingLanguage` 是 schemastery `.volatile()` 字段：改完即时生效、不重挂插件 |
@@ -197,21 +186,21 @@ def fibonacci(n): ...
 | 每轮用户消息注入（`injectPerTurn`，需 `agent/pre-step` 瀑布） | 0.1.2 |
 | 「思考语言」设置项（需 settings 服务 volatile 字段，schemastery ≥ 3.18.3） | 0.1.7 |
 
-> 注：宿主内置 schemastery 低于 3.18.3 时插件仍正常加载，仅失去「改完即时生效」——档位变更随插件重挂生效，启动日志会给出提示。per-turn 注入在宿主消息缺省 `source` 字段时按 `role === 'user'` 回退判定。
+> 注：宿主内置 schemastery 低于 3.18.3 时插件仍正常加载，仅失去「改完即时生效」——档位变更随插件重挂生效，启动日志会给出提示。per-turn 注入按来源白名单判定（user / goal / schedule / agent-message / command），`runtime-context` 与 `system-prompt` 显式排除；宿主消息缺省 `source` 字段时按 `role === 'user'` 回退。
+>
+> 1.1.2 起 `package.json` 声明 `engines.dsh = ">=0.1.7"`：宿主的兼容性判定有该字段就只看它，否则遍历 `@deepseek-ai/dsh*` peers——本包零 runtime 依赖、没有 dsh peer，缺此字段等于任何宿主版本都判「兼容」，老宿主上只会静默少一个设置行。
 
 ## 常见问题
 
 **装完没反应？** 先重启 DSH——插件在启动时组合，漏重启是最常见原因；再用上面的 `--dump-config` 确认 `dsh-think-zh` 条目确实在 profile 里。
 
-**思考还是英文？** 先确认设置里选的是「简体中文」。1.1.1 的文本为三条中文强制条款，但仍受模型自身服从性限制：静态 section 在部分模型上可能失效（Issue #5 的 Qwen 3.8-27B 即此类），此时打开 `injectPerTurn`（用户消息通道，实测稳定），并确认所选模型支持中文推理。
+**思考还是英文？** 先确认设置里选的是「简体中文」。但仍受模型自身服从性限制：静态 section 在部分模型上可能失效（Issue #5 的 Qwen 3.8-27B 即此类），此时打开 `injectPerTurn`（用户消息通道，实测稳定），并确认所选模型支持中文推理。
 
 **git 安装报 `ERR_PNPM_GIT_DEP_PREPARE_NOT_ALLOWED`？** 安装的是 1.0.x：那个版本带 `prepare` 构建脚本，pnpm 默认拦截 git 依赖的构建脚本。升级到 1.1.0+ 重装即可（脚本已移除）；或按报错提示把对应 key 加进 profile 的 `pnpm-workspace.yaml` 的 `allowBuilds`。
 
 **设置里没有「思考语言」行？** 宿主低于 0.1.7，升级 DSH。
 
 **设置行显示「保存失败，请重试」？** profile 目录写入失败，检查 `~/.dsh/profiles/<profile 名>` 的写权限后重试。
-
-**轨迹视图在哪？** 先在 设置 → 通用设置 打开「代码工作工具」。
 
 **Bug 与功能建议提在哪？** 走 [Issues](https://github.com/Len7183/DSH-Think-zh/issues)。
 
