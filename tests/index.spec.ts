@@ -71,13 +71,21 @@ describe('apply', () => {
 })
 
 describe('非法档位告警', () => {
-  it('显式非法值回退默认档时 warn 一次，重复出现不再提示', () => {
+  it('显式非法值回退默认档时 warn 一次', () => {
     const ctx = createMockContext()
     apply(ctx, { thinkingLanguage: 'jp' })
     expect(ctx.logger.warn).toHaveBeenCalledTimes(1)
     expect(String(ctx.logger.warn.mock.calls[0][0])).toContain('jp')
-    apply(ctx, { thinkingLanguage: 'jp' })
-    expect(ctx.logger.warn).toHaveBeenCalledTimes(1)
+  })
+  it('每次 apply 各自独立告警（回归：模块级 Set 让第二个 profile/重挂实例永远看不到提示）', () => {
+    const first = createMockContext()
+    apply(first, { thinkingLanguage: 'jp' })
+    expect(first.logger.warn).toHaveBeenCalledTimes(1)
+    // 另一个实例（不同 profile、或插件重挂）读到同一个非法值，必须照样提示。
+    const second = createMockContext()
+    apply(second, { thinkingLanguage: 'jp' })
+    expect(second.logger.warn).toHaveBeenCalledTimes(1)
+    expect(String(second.logger.warn.mock.calls[0][0])).toContain('jp')
   })
   it('不同非法值各自提示一次', () => {
     const ctx = createMockContext()

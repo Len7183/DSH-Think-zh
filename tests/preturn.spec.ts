@@ -267,6 +267,25 @@ describe('registerPerTurnNudge', () => {
     expect(out.messages?.[0]?.content?.[0]?.text).toContain(`[${PRETURN_MARK}]`)
   })
 
+  it('handler：首块是图片时幂等仍生效（回归：1.1.1 查 content[0]，非文本则判定恒为未注入，标记反复叠加）', async () => {
+    const ctx = createMockContext()
+    registerPerTurnNudge(ctx, () => TEXT)
+    const handler = captureHandler(ctx)
+    const decision: PreStepDecisionLike = {
+      kind: 'enter',
+      messages: [
+        { id: 'm1', role: 'user', source: { kind: 'user' }, content: [{ type: 'image' }, { type: 'text', text: '看图' }] },
+      ],
+    }
+    const once = await handler({}, async () => decision)
+    const textAfterFirst = once.messages?.[0]?.content?.[1]?.text ?? ''
+    expect(textAfterFirst).toBe(`[${PRETURN_MARK}] ${TEXT}\n\n看图`)
+    // 第二次 pre-step 拿到的是已注入过的决策，必须原样返回。
+    const twice = await handler({}, async () => once)
+    expect(twice).toBe(once)
+    expect(twice.messages?.[0]?.content?.[1]?.text).toBe(textAfterFirst)
+  })
+
   it('handler：aborted 信号直接透传，不改决策', async () => {
     const ctx = createMockContext()
     registerPerTurnNudge(ctx, () => TEXT)

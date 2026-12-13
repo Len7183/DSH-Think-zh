@@ -89,14 +89,17 @@ export function registerPerTurnNudge(ctx: MinimalContext, text: () => string): v
       }
       const isText = (block: { type?: string; text?: string } | undefined): block is { type: 'text'; text: string } =>
         !!block && block.type === 'text' && typeof block.text === 'string'
-      // 幂等判定收窄为首文本块前缀：现行实现只在首个文本块打标；全文子串匹配会把
-      // 用户正文恰好出现标记字样（如粘贴本插件 README）的消息误判为已注入而跳过注入。
-      const firstBlock = msg.content[0]
-      if (isText(firstBlock) && firstBlock.text.startsWith(`[${PRETURN_MARK}] `)) {
-        return decision
-      }
       const blockIndex = msg.content.findIndex(isText)
       if (blockIndex === -1) {
+        return decision
+      }
+      // 幂等判定必须查**注入位置本身**（首个文本块），而不是 content[0]。
+      // 首块是图片等非文本时，content[0] 永远不是带标记的文本，判定恒为「未注入」，
+      // 多 pre-step 调用就会把标记反复叠加到同一文本块上（1.1.1 的回归）。
+      // 同时仍按前缀而非全文子串判定：用户正文恰好出现标记字样（如粘贴本插件 README）
+      // 不得被误判为已注入。
+      const target = msg.content[blockIndex]
+      if (isText(target) && target.text.startsWith(`[${PRETURN_MARK}] `)) {
         return decision
       }
       const messages = decision.messages.slice()
