@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { THINKING_LANGUAGES } from '../src/config.js'
 
 interface ClientModule {
@@ -54,7 +55,17 @@ describe('client bundle', () => {
     expect(definition.id).toBe('dsh-think-zh')
   })
   it('只 inject 官方 client 服务，不 require 宿主 Client 包', () => {
-    expect(client.inject).toEqual(['slots', 'locale', 'remote', 'configForms'])
+    expect(client.inject).toEqual(['slots', 'locale', 'configForms'])
+  })
+  it('inject 列表与代码实际用到的服务一致（不声明未使用的 remote，避免无谓的挂载等待）', () => {
+    const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const declared = client.inject.filter((name) => name !== 'slots' && name !== 'locale' && name !== 'configForms')
+    expect(declared).toEqual([])
+    // 三个服务在 apply 里都有调用点。
+    expect(source).toContain('ctx.slots.inject(')
+    expect(source).toContain('ctx.locale.register(')
+    expect(source).toContain('ctx.configForms.get(')
+    expect(source).not.toContain('ctx.remote.')
   })
 })
 
@@ -126,6 +137,13 @@ describe('apply', () => {
     client.apply(ctx as never)
     const [, dicts] = localeRegistrations[0]
     expect(Object.keys(dicts.en).sort()).toEqual(Object.keys(dicts.zh).sort())
+  })
+  it('样式只用宿主现存的 CSS token（回归：--dsw-alias-text-accent 已从宿主移除，引用它会让焦点环整条失效）', () => {
+    const source = readFileSync(new URL('../client.js', import.meta.url), 'utf8')
+    const css = source.match(/const CSS = \[[\s\S]*?\]\.join\(''\)/)?.[0] ?? ''
+    expect(css).not.toBe('')
+    expect(css).not.toContain('--dsw-alias-text-accent')
+    expect(css).toContain('--dsw-focus-ring-color')
   })
 })
 

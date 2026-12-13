@@ -51,7 +51,12 @@ window.__ModuleLoader__.load({
     /** locale 服务缺失时的回退标题。 */
     const FALLBACK_TITLE = DICT.zh['thinkingLanguage.title']
 
-    /** 复刻 dsh-client-locale LanguageRow 的行样式（只保留 --dsw-alias-* token）。 */
+    /**
+     * 复刻 dsh-client-locale LanguageRow 的行样式。
+     * 颜色/圆角只用 `--dsw-alias-*` 与 `--dsw-focus-ring-*` token；焦点环的旧 token
+     * `--dsw-alias-text-accent` 已在新版宿主移除，引用它会让整条 outline 声明失效
+     * （键盘用户看不到焦点），因此改用 `--dsw-focus-ring-color` 并带一个仍然存在的 fallback。
+     */
     const CSS = [
       '.dtz-row{border-bottom:.5px solid var(--dsw-alias-border-l2);align-items:center;gap:8px;padding:16px 0;display:flex}',
       '.dtz-rowText{flex-direction:column;flex:1;gap:4px;min-width:0;padding-right:48px;display:flex}',
@@ -66,7 +71,7 @@ window.__ModuleLoader__.load({
       '.dtz-item{display:flex;align-items:center;justify-content:space-between;gap:12px;height:32px;padding:0 10px;border:none;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:14px;line-height:22px;text-align:left;cursor:pointer}',
       '.dtz-item:hover{background:var(--dsw-alias-interactive-bg-hover)}',
       '.dtz-item:disabled{cursor:default;opacity:.5}',
-      '.dtz-item:focus-visible{outline:2px solid var(--dsw-alias-text-accent);outline-offset:-2px}',
+      '.dtz-item:focus-visible{outline:2px solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}',
       '.dtz-item[aria-checked="true"]{font-weight:500}',
     ].join('')
 
@@ -299,7 +304,9 @@ window.__ModuleLoader__.load({
     }
 
     return {
-      inject: ['slots', 'locale', 'remote', 'configForms'],
+      // 只声明真正用到的服务：slots（注册设置行）、locale（字典）、configForms（读写档位）。
+      // 旧版声明的 remote 在本文件内没有任何调用点，多声明一个服务只会拖慢本插件的挂载时机。
+      inject: ['slots', 'locale', 'configForms'],
       /**
        * 注册设置行与字典。
        * @param ctx - client cordis 上下文。
