@@ -34,7 +34,7 @@ export interface PreStepDecisionLike {
   messages?: Array<{
     id?: string
     role?: string
-    source?: { kind?: string }
+    source?: { kind?: string; form?: string }
     content?: Array<{ type?: string; text?: string }>
   }>
 }

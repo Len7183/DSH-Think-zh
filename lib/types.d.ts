@@ -35,6 +35,7 @@ export interface PreStepDecisionLike {
         role?: string;
         source?: {
             kind?: string;
+            form?: string;
         };
         content?: Array<{
             type?: string;

@@ -148,6 +148,70 @@ describe('registerPerTurnNudge', () => {
     expect(out.messages?.[0]?.content?.[0]?.text).toBe('reminder')
   })
 
+  it('handler：goal 自动续轮注入（回归：1.1.1 只认 kind=user，长跑目标全程裸奔）', async () => {
+    const ctx = createMockContext()
+    registerPerTurnNudge(ctx, () => TEXT)
+    const handler = captureHandler(ctx)
+    const decision: PreStepDecisionLike = {
+      kind: 'enter',
+      messages: [{ id: 'g1', role: 'user', source: { kind: 'goal' }, content: [{ type: 'text', text: '第 3 轮' }] }],
+    }
+    const out = await handler({}, async () => decision)
+    expect(out.messages?.[0]?.content?.[0]?.text).toBe(`[${PRETURN_MARK}] ${TEXT}\n\n第 3 轮`)
+  })
+
+  it('handler：schedule 定时轮注入（回归：1.1.1 漏注入）', async () => {
+    const ctx = createMockContext()
+    registerPerTurnNudge(ctx, () => TEXT)
+    const handler = captureHandler(ctx)
+    const decision: PreStepDecisionLike = {
+      kind: 'enter',
+      messages: [{ id: 's1', role: 'user', source: { kind: 'schedule' }, content: [{ type: 'text', text: '定时任务' }] }],
+    }
+    const out = await handler({}, async () => decision)
+    expect(out.messages?.[0]?.content?.[0]?.text).toContain(PRETURN_MARK)
+  })
+
+  it('handler：agent-message 注入（子代理/对端 agent 来信）', async () => {
+    const ctx = createMockContext()
+    registerPerTurnNudge(ctx, () => TEXT)
+    const handler = captureHandler(ctx)
+    const decision: PreStepDecisionLike = {
+      kind: 'enter',
+      messages: [
+        { id: 'a1', role: 'user', source: { kind: 'agent-message', form: 'relay' }, content: [{ type: 'text', text: '子代理汇报' }] },
+      ],
+    }
+    const out = await handler({}, async () => decision)
+    expect(out.messages?.[0]?.content?.[0]?.text).toContain(PRETURN_MARK)
+  })
+
+  it('handler：runtime-context 不注入（宿主每次组装重发的快照，塞指令会随快照反复叠加）', async () => {
+    const ctx = createMockContext()
+    registerPerTurnNudge(ctx, () => TEXT)
+    const handler = captureHandler(ctx)
+    const decision: PreStepDecisionLike = {
+      kind: 'enter',
+      messages: [
+        { id: 'r1', role: 'user', source: { kind: 'runtime-context', form: 'snapshot' }, content: [{ type: 'text', text: '<system-reminder>…</system-reminder>' }] },
+      ],
+    }
+    const out = await handler({}, async () => decision)
+    expect(out).toBe(decision)
+  })
+
+  it('handler：source 存在但 kind 未知时不注入（宿主文档：consumers fall through unknown kinds）', async () => {
+    const ctx = createMockContext()
+    registerPerTurnNudge(ctx, () => TEXT)
+    const handler = captureHandler(ctx)
+    const decision: PreStepDecisionLike = {
+      kind: 'enter',
+      messages: [{ id: 'x1', role: 'user', source: { kind: 'brand-new-kind' }, content: [{ type: 'text', text: '未来来源' }] }],
+    }
+    const out = await handler({}, async () => decision)
+    expect(out).toBe(decision)
+  })
+
   it('handler：宿主消息缺省 source 时按 role=user 回退判定并注入', async () => {
     const ctx = createMockContext()
     registerPerTurnNudge(ctx, () => TEXT)
