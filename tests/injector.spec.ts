@@ -96,26 +96,46 @@ describe('assemble 置顶兜底', () => {
     expect(ctx.systemPrompt.section).toHaveBeenCalledTimes(1)
     expect(ctx.logger.error).toHaveBeenCalledWith(expect.stringContaining('置顶兜底失败'))
   })
-  it('handler：把本插件 section 重排到首位，其余相对顺序不变', async () => {
+  it('handler：把本插件 section 的 order 压到最小安全整数，其余段 order 不变', async () => {
     const ctx = createMockContext()
     registerLanguageInjection(ctx, () => '请用中文')
     const hoist = captureHoist(ctx)
     const assembly: AssembledPromptLike = {
-      sections: [{ name: 'deployment:persona-prefix' }, { name: PROMPT_SECTION_NAME }, { name: 'harness-identity' }, { name: 'tool:bash' }],
+      sections: [
+        { name: 'deployment:persona-prefix', order: 0 },
+        { name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER },
+        { name: 'harness-identity', order: -1000 },
+        { name: 'tool:bash', order: 1000 },
+      ],
     }
     const out = await hoist(assembly, {}, async () => assembly)
-    expect(out.sections?.map((section) => section.name)).toEqual([
-      PROMPT_SECTION_NAME,
-      'deployment:persona-prefix',
-      'harness-identity',
-      'tool:bash',
-    ])
+    expect(out.sections?.find((s) => s.name === PROMPT_SECTION_NAME)?.order).toBe(Number.MIN_SAFE_INTEGER)
+    expect(out.sections?.map((s) => s.order)).toEqual([0, Number.MIN_SAFE_INTEGER, -1000, 1000])
   })
-  it('handler：已在首位时原样透传（幂等，不重排）', async () => {
+  it('handler：宿主瀑布后的 sort 仍把本段排首位（回归：1.1.1 只挪数组位置，被宿主重排还原）', async () => {
     const ctx = createMockContext()
     registerLanguageInjection(ctx, () => '请用中文')
     const hoist = captureHoist(ctx)
-    const assembly: AssembledPromptLike = { sections: [{ name: PROMPT_SECTION_NAME }, { name: 'deployment:persona-prefix' }] }
+    const assembly: AssembledPromptLike = {
+      sections: [
+        // 更小 order 的竞争者：1.1.1 的挪位置兜底压不住它。
+        { name: 'zzz-rival', order: -9999999 },
+        { name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER },
+        { name: 'harness-identity', order: -1000 },
+      ],
+    }
+    const out = await hoist(assembly, {}, async () => assembly)
+    // 复刻宿主 assemble() 的收尾：按 order 升序、平局按 name code-unit 序。
+    const sorted = [...(out.sections ?? [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || String(a.name).localeCompare(String(b.name), 'en'))
+    expect(sorted[0]?.name).toBe(PROMPT_SECTION_NAME)
+  })
+  it('handler：order 已是理论最小值时原样透传（幂等，不重建数组）', async () => {
+    const ctx = createMockContext()
+    registerLanguageInjection(ctx, () => '请用中文')
+    const hoist = captureHoist(ctx)
+    const assembly: AssembledPromptLike = {
+      sections: [{ name: PROMPT_SECTION_NAME, order: Number.MIN_SAFE_INTEGER }, { name: 'deployment:persona-prefix', order: 0 }],
+    }
     const out = await hoist(assembly, {}, async () => assembly)
     expect(out).toBe(assembly)
   })
@@ -136,17 +156,18 @@ describe('assemble 置顶兜底', () => {
     const broken = { sections: 'nope' as unknown as AssembledPromptLike['sections'] }
     expect(await hoist(broken, {}, async () => broken)).toBe(broken)
   })
-  it('handler：只调整 sections，next 结果的其余字段原样保留', async () => {
+  it('handler：只改本段 order，next 结果的其余字段与其余段原样保留', async () => {
     const ctx = createMockContext()
     registerLanguageInjection(ctx, () => '请用中文')
     const hoist = captureHoist(ctx)
     const assembly = {
-      sections: [{ name: 'deployment:persona-prefix' }, { name: PROMPT_SECTION_NAME }],
+      sections: [{ name: 'deployment:persona-prefix', order: 0 }, { name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER }],
       contexts: [{ name: 'sandbox-policy', text: '...' }],
       tools: [{ name: 'read' }],
     }
     const out = await hoist(assembly, {}, async () => assembly)
-    expect(out.sections?.[0]?.name).toBe(PROMPT_SECTION_NAME)
+    expect(out.sections?.find((s) => s.name === PROMPT_SECTION_NAME)?.order).toBe(Number.MIN_SAFE_INTEGER)
+    expect(out.sections?.[0]).toBe(assembly.sections[0])
     expect(out.contexts).toBe(assembly.contexts)
     expect(out.tools).toBe(assembly.tools)
   })
@@ -155,35 +176,35 @@ describe('assemble 置顶兜底', () => {
     registerLanguageInjection(ctx, () => '请用中文')
     const hoist = captureHoist(ctx)
     const frozen = Object.freeze([
-      { name: 'deployment:persona-prefix' },
-      { name: PROMPT_SECTION_NAME },
+      { name: 'deployment:persona-prefix', order: 0 },
+      { name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER },
     ]) as unknown as AssembledPromptLike['sections']
     const assembly: AssembledPromptLike = { sections: frozen }
     const out = await hoist(assembly, {}, async () => assembly)
-    expect(out.sections?.[0]?.name).toBe(PROMPT_SECTION_NAME)
+    expect(out.sections?.find((s) => s.name === PROMPT_SECTION_NAME)?.order).toBe(Number.MIN_SAFE_INTEGER)
     expect(out.sections).not.toBe(frozen)
   })
-  it('handler：非原地重排——下游原数组的顺序保持不变', async () => {
+  it('handler：非原地修改——下游原数组的 order 与顺序保持不变', async () => {
     const ctx = createMockContext()
     registerLanguageInjection(ctx, () => '请用中文')
     const hoist = captureHoist(ctx)
-    const sections = [{ name: PROMPT_SECTION_NAME }, { name: 'deployment:persona-prefix' }, { name: 'tool:bash' }]
+    const sections = [
+      { name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER },
+      { name: 'deployment:persona-prefix', order: 0 },
+      { name: 'tool:bash', order: 1000 },
+    ]
     const assembly: AssembledPromptLike = { sections }
     await hoist(assembly, {}, async () => assembly)
-    expect(sections.map((section) => section.name)).toEqual([
-      PROMPT_SECTION_NAME,
-      'deployment:persona-prefix',
-      'tool:bash',
-    ])
+    expect(sections.map((section) => section.order)).toEqual([PROMPT_SECTION_ORDER, 0, 1000])
   })
   it('handler：重排作用于 next 的下游结果，而非入参 assembly', async () => {
     const ctx = createMockContext()
     registerLanguageInjection(ctx, () => '请用中文')
     const hoist = captureHoist(ctx)
-    const input: AssembledPromptLike = { sections: [{ name: PROMPT_SECTION_NAME }, { name: 'deployment:persona-prefix' }] }
-    const downstream: AssembledPromptLike = { sections: [{ name: 'injected-by-other' }, { name: PROMPT_SECTION_NAME }] }
+    const input: AssembledPromptLike = { sections: [{ name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER }, { name: 'deployment:persona-prefix', order: 0 }] }
+    const downstream: AssembledPromptLike = { sections: [{ name: 'injected-by-other', order: -5 }, { name: PROMPT_SECTION_NAME, order: PROMPT_SECTION_ORDER }] }
     const out = await hoist(input, {}, async () => downstream)
-    expect(out.sections?.[0]?.name).toBe(PROMPT_SECTION_NAME)
-    expect(out.sections?.map((section) => section.name)).toEqual([PROMPT_SECTION_NAME, 'injected-by-other'])
+    expect(out.sections?.find((s) => s.name === PROMPT_SECTION_NAME)?.order).toBe(Number.MIN_SAFE_INTEGER)
+    expect(out.sections?.map((section) => section.name)).toEqual(['injected-by-other', PROMPT_SECTION_NAME])
   })
 })

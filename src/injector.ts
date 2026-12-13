@@ -51,13 +51,17 @@ export function registerLanguageInjection(ctx: MinimalContext, text: () => strin
 }
 
 /**
- * 在 `system-prompt/assemble` 瀑布末端把本插件 section 重排到首位。
+ * 在 `system-prompt/assemble` 瀑布末端把本插件 section 的 order 压到最小安全整数。
  *
- * 宿主在瀑布前按 order 排序 sections，瀑布返回的顺序即最终顺序；末端重排兜住
- * 其他插件以更小 order 注册、或在瀑布中改序的情况。重排为非原地（拷贝重建），
- * 兼容冻结数组与共享引用。处理器形状与宿主自带的校验
- * 处理器同款（`await next()` 后修改并返回），找不到目标或已在首位时原样透传。
- * 宿主过老（无瀑布注册面）时静默跳过：order -1000000 已提供置顶保障。
+ * 宿主 `assemble()` 在瀑布**返回之后**还会执行一次
+ * `sections.sort(comparePromptSections)`（`a.order - b.order || compareNames(a.name, b.name)`），
+ * 所以「只把本段挪到数组首位」会被这一行立刻还原——1.1.1 的兜底因此是死代码：
+ * 任何插件用比 -1000000 更小的 order，或同 order 且名字 code-unit 序在前，
+ * 都能压在语言要求之前。这里改为覆写 order 为 Number.MIN_SAFE_INTEGER，
+ * 让宿主那次重排也把本段排到首位。
+ *
+ * 非原地重建：兼容冻结数组与共享引用；只在本段存在时返回新数组，其余段原样透传。
+ * 宿主过老（无瀑布注册面）时静默跳过：order -1000000 已提供常态置顶保障。
  */
 function registerAssemblyHoist(ctx: MinimalContext): void {
   if (typeof ctx.on !== 'function') return
@@ -67,14 +71,15 @@ function registerAssemblyHoist(ctx: MinimalContext): void {
       const sections = assembled?.sections
       if (!Array.isArray(sections)) return assembled
       const index = sections.findIndex((section) => section?.name === PROMPT_SECTION_NAME)
-      // 已在首位（幂等）或被其他插件抑制时不动宿主决策。
-      if (index <= 0) return assembled
-      const ours = sections[index]
-      if (!ours) return assembled
-      // 非原地重排：拷贝重建，兼容冻结数组与共享引用（与 preturn 的拷贝姿态一致）。
+      // 本段被其他插件抑制时不动宿主决策。
+      if (index === -1) return assembled
+      // 已是理论最小值：幂等，避免每轮都重建数组。
+      if (sections[index]?.order === Number.MIN_SAFE_INTEGER) return assembled
       return {
         ...assembled,
-        sections: [ours, ...sections.slice(0, index), ...sections.slice(index + 1)],
+        sections: sections.map((section) =>
+          section?.name === PROMPT_SECTION_NAME ? { ...section, order: Number.MIN_SAFE_INTEGER } : section,
+        ),
       }
     })
   } catch (error: unknown) {

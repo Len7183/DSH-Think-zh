@@ -42,6 +42,8 @@ export interface PreStepDecisionLike {
 /** system-prompt/assemble 瀑布的最小结构声明——只声明本插件置顶重排所需的形状。 */
 export interface AssembledSectionLike {
   readonly name?: string
+  /** 段排序值：宿主在瀑布返回后仍会按它重排，兜底必须改它而不是只挪数组位置。 */
+  readonly order?: number
 }
 
 export interface AssembledPromptLike {
